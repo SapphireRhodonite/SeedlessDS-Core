@@ -422,7 +422,12 @@ void io7_write8(bus_t *param_1, uint32_t param_2, uint32_t param_3)
         tail_generic(param_1, param_2, param_3);
         return;
 
-    case 0x1a1: case 0x1a8: case 0x1a9: case 0x1aa: case 0x1ab:
+    case 0x1a1:
+        spi_memory_cart_control_write(&bus8->cart->backup, bus8->io_mirror[0].cart.auxspicnt, param_3 << 8);
+        mirror_write8_arm9(param_1, param_2, param_3);
+        return;
+
+    case 0x1a8: case 0x1a9: case 0x1aa: case 0x1ab:
     case 0x1ac: case 0x1ad: case 0x1ae: case 0x1af:
         mirror_write8_arm9(param_1, param_2, param_3);
         return;

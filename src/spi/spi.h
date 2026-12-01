@@ -59,6 +59,7 @@ typedef struct spi {
 
 uint32_t spi_memory_transfer_byte(spi_memory_t *memory, uint32_t value);
 void spi_memory_deselect(spi_memory_t *memory);
+void spi_memory_cart_control_write(spi_memory_t *memory, uint16_t old, uint16_t value);
 uint32_t spi_transfer_byte(spi_t *spi, uint32_t value);
 void spi_control_write(spi_t *spi, uint32_t value);
 void spi_reset(spi_t *spi);

@@ -586,6 +586,10 @@ void io9_write8(void *ctx, uint32_t reg, uint32_t val)
         val &= 0x7fu;
         goto mirror;
 
+    case 0x1a1:
+        spi_memory_cart_control_write(&bus->cart->backup, mir9->cart.auxspicnt, v8 << 8);
+        goto mirror;
+
     case 0x1a2: {
         uint32_t ctl = rd16(r + 412);
         uint8_t *b0 = rd_ptr_u8(bd);

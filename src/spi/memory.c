@@ -7,6 +7,10 @@
 #include "seedlessds/platform.h"
 #include "core_internals.h"
 
+static int is_64kbit_eeprom(const spi_memory_t *m) {
+    return m->type == 2 && m->mask == 0x1fffu;
+}
+
 static uint32_t close(spi_memory_t *m, uint32_t cmd) {
     m->command = (uint16_t)cmd;
     m->byte_count = 0;
@@ -28,6 +32,11 @@ uint32_t spi_memory_transfer_byte(spi_memory_t *m, uint32_t value) {
     switch (state) {
 
     case 0:
+        if ((value == 0 || value == 0x9f) && is_64kbit_eeprom(m)) {
+            m->state = 8;
+            close(m, value);
+            return 0xffu;
+        }
         if (value == 3) { m->state = 1;  return close(m, value); }
         if (value == 4) { m->status &= (uint8_t)~2u; m->state = 0; return close(m, value); }
         if (value == 5) { m->state = 3;  return close(m, value); }
@@ -129,7 +138,7 @@ uint32_t spi_memory_transfer_byte(spi_memory_t *m, uint32_t value) {
     }
 
     case 3:
-        return m->status | 0xcu;
+        return is_64kbit_eeprom(m) ? m->status : m->status | 0xcu;
 
     case 4:
         m->status = (uint8_t)((value & ~3u) | (m->status & 3u));
@@ -151,6 +160,9 @@ uint32_t spi_memory_transfer_byte(spi_memory_t *m, uint32_t value) {
         return value;
     }
 
+    case 8:
+        return 0xffu;
+
     case 11:
         m->byte_count = 0;
         return 0xaa;
@@ -162,6 +174,11 @@ uint32_t spi_memory_transfer_byte(spi_memory_t *m, uint32_t value) {
 
 void spi_memory_deselect(spi_memory_t *m) {
     m->state = 0;
+}
+
+void spi_memory_cart_control_write(spi_memory_t *m, uint16_t old, uint16_t value) {
+    if ((old & 0x2000u) && !(value & 0x2000u))
+        spi_memory_deselect(m);
 }
 
 void spi_memory_address_wrap(spi_memory_t *m, uint32_t mask) {
