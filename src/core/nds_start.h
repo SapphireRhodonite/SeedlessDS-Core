@@ -1,7 +1,7 @@
 #ifndef SEEDLESSDS_CORE_NDS_START_H
 #define SEEDLESSDS_CORE_NDS_START_H
 
-#include <stdint.h>
+#include "seedlessds/nds.h"
 
 typedef struct nds_start_params {
     const char *cache_dir;
@@ -17,6 +17,6 @@ typedef struct nds_start_params {
     uint8_t unused_57[7];
 } nds_start_params_t;
 
-int nds_start_game(nds_start_params_t *params);
+int nds_start_game(nds_start_params_t *params, nds_rom_observer_fn on_rom_opened, void *context);
 
 #endif

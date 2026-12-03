@@ -24,7 +24,7 @@ nds_t nds_machine __attribute__((aligned(0x4000)));
 static int (*core_mprotect)(void *, size_t, int);
 static int (*core_setjmp)(void *);
 
-int nds_start_game(nds_start_params_t *params) {
+int nds_start_game(nds_start_params_t *params, nds_rom_observer_fn on_rom_opened, void *context) {
     if (!core_mprotect) {
         core_mprotect = (int (*)(void *, size_t, int))sym_libc_mprotect;
         core_setjmp   = (int (*)(void *))sym_libc__setjmp;
@@ -64,6 +64,9 @@ int nds_start_game(nds_start_params_t *params) {
     if (params->rom_path != NULL) {
         if (cart_open_rom(&nds_machine.cart, (char *)params->rom_path) != 0)
             return -1;
+        const rom_image_t *image = nds_machine.cart.rom;
+        if (on_rom_opened != NULL && image->data != NULL)
+            on_rom_opened(context, image->data, image->secure_limit);
     } else {
         memcpy(nds_machine.rom_name, "firmware", sizeof "firmware");
         memset(&nds_machine.cart.backup, 0, sizeof nds_machine.cart.backup);

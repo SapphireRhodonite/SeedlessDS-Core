@@ -160,6 +160,12 @@ int nds_load_firmware(nds_t *nds, uint64_t config_bits, uint64_t run_limit_us)
 
 int nds_load_rom(nds_t *nds, const nds_rom_open_t *open)
 {
+    return nds_load_rom_observed(nds, open, NULL, NULL);
+}
+
+int nds_load_rom_observed(nds_t *nds, const nds_rom_open_t *open,
+                          nds_rom_observer_fn on_rom_opened, void *context)
+{
     frontend_t *g = FRONTEND;
     nds_start_params_t params;
     uint64_t seed;
@@ -204,7 +210,7 @@ int nds_load_rom(nds_t *nds, const nds_rom_open_t *open)
     maps_dump_probe(g);
     autosave_rearm(g);
 
-    int result = nds_start_game(&params) == 0;
+    int result = nds_start_game(&params, on_rom_opened, context) == 0;
     wifi_core_release();
     seedless_mp_game_stopped();
     return result;
