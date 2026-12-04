@@ -9,6 +9,8 @@
 #define FIRMWARE_WIFI_CALIBRATION_START 0x2cu
 #define FIRMWARE_WIFI_CALIBRATION_END 0x164u
 
+uint32_t firmware_crc16(uint32_t acc, const unsigned char *data, uint32_t count);
+
 typedef struct firmware_header {
     uint16_t part3_rom_address;
     uint16_t part4_rom_address;
