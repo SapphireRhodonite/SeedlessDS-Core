@@ -737,6 +737,19 @@ struct WMService::Impl
                 const u32 global = U32(Console.MainRAM + literal);
                 if (Range(global, 8)) owner = Read32(global + 4);
             }
+            else if (offset + 0x288 <= Console.MainRAMMask + 1
+                && U32(code) == 0xB086B5F8 && U32(code + 4) == 0x1C0D489F && U32(code + 8) == 0x2A006844
+                && U16(code + 0x5E) == 0x2882 && U32(code + 0x6A) == 0x680030CC
+                && U32(code + 0x72) == 0x00802043 && U16(code + 0x76) == 0x5809
+                && U32(code + 0x84) == 0x88093172 && U16(code + 0xA2) == 0x69E9
+                && U32(code + 0xC6) == 0x88093172 && U16(code + 0x100) == 0x6984
+                && U32(code + 0x116) == 0x58413018)
+            {
+                profile = 1;
+                const u32 literal = ((offset + 8) & ~3u) + 0x27C;
+                const u32 global = U32(Console.MainRAM + literal);
+                if (Range(global, 8) && !(global & 3)) owner = Read32(global + 4);
+            }
             else if ((offset & 3) == 0 && offset + 0x38C <= Console.MainRAMMask + 1
                 && U32(code) == 0xE92D4FF0 && U32(code + 4) == 0xE24DD004
                 && U32(code + 8) == 0xE59F0378 && U32(code + 0x10) == 0xE5909000
