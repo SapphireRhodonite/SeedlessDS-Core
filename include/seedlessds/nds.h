@@ -55,6 +55,7 @@ void nds_destroy(nds_t *nds);
 int nds_load_rom(nds_t *nds, const nds_rom_open_t *open);
 int nds_load_rom_observed(nds_t *nds, const nds_rom_open_t *open,
                           nds_rom_observer_fn on_rom_opened, void *context);
+int nds_take_archive_memory_limit(void);
 int nds_load_firmware(nds_t *nds, uint64_t config_bits, uint64_t run_limit_us);
 int nds_insert_gba(nds_t *nds, const char *path, int state_slot, int in_cache_dir, uint64_t run_limit_us);
 void nds_reset(nds_t *nds);

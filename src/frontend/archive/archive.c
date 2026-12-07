@@ -624,6 +624,54 @@ uint64_t archive_7z_window_sink_write(void *sink, const void *data, uint64_t siz
 
 extern ISzAlloc recon_archive_alloc;
 
+static _Thread_local int archive_memory_limited;
+
+int nds_take_archive_memory_limit(void)
+{
+    int limited = archive_memory_limited;
+    archive_memory_limited = 0;
+    return limited;
+}
+
+static SRes archive_7z_allocation_status(const CSzCoderInfo *coder, uint32_t output)
+{
+    uint64_t required = output;
+    if (coder->MethodID == ARCHIVE_7Z_METHOD_LZMA2) {
+        if (coder->Props.size != 1 || coder->Props.data[0] > 40)
+            return SZ_ERROR_DATA;
+        unsigned prop = coder->Props.data[0];
+        required += prop == 40 ? UINT32_MAX : (2ULL | (prop & 1)) << (prop / 2 + 11);
+    } else if (coder->MethodID == ARCHIVE_7Z_METHOD_LZMA) {
+        CLzmaProps props;
+        if (LzmaProps_Decode(&props, coder->Props.data, coder->Props.size) != SZ_OK)
+            return SZ_ERROR_DATA;
+        required += props.dicSize;
+    }
+#if defined(__ANDROID__)
+    if (required == 0)
+        return SZ_OK;
+    FILE *info = fopen("/proc/meminfo", "r");
+    unsigned long long available_kib;
+    if (info) {
+        char line[128];
+        while (fgets(line, sizeof(line), info)) {
+            if (sscanf(line, "MemAvailable: %llu kB", &available_kib) == 1) {
+                fclose(info);
+                uint64_t available = available_kib * 1024;
+                const uint64_t reserve = 256ULL << 20;
+                return required + reserve <= available && required <= available - available / 4
+                    ? SZ_OK : SZ_ERROR_MEM;
+            }
+        }
+        fclose(info);
+    }
+    return required <= (64ULL << 20) ? SZ_OK : SZ_ERROR_MEM;
+#else
+    (void)required;
+    return SZ_OK;
+#endif
+}
+
 
 
 
@@ -784,8 +832,14 @@ next:
             goto clear_listing;
     }
 
-    if (!found)
+    if (!found || ar->db.Files[idx].Size > UINT32_MAX)
         goto clear_listing;
+    SRes allocation = archive_7z_allocation_status((const CSzCoderInfo *)source, dest ? 0 : *output_size);
+    if (allocation != SZ_OK) {
+        if (dest && allocation == SZ_ERROR_MEM)
+            archive_memory_limited = 1;
+        goto clear_listing;
+    }
 
     if (dest != 0) {
         ((one_t)((void *)FileOutStream_CreateVTable))(output);
@@ -1139,8 +1193,6 @@ int archive_7z_read_range(const char *container, const char *extension,
     typedef uint64_t (*fn_unpack_size)(void *);
     typedef uint64_t (*fn_resource)(void *, uint32_t, uint32_t);
     typedef void (*fn_prepare)(void *, uint64_t);
-    typedef void (*fn_header_a)(void *, void *, uint32_t, void *);
-    typedef void (*fn_header_b)(void *, uint32_t, void *);
     typedef void (*fn_start_a)(void *);
     typedef void (*fn_start_b)(void *);
     typedef void (*fn_close_parser)(void *, void *);
@@ -1299,12 +1351,17 @@ int archive_7z_read_range(const char *container, const char *extension,
 
             p->decoder.decoder.probs = NULL;
             p->decoder.decoder.dic = NULL;
+            if (archive_7z_allocation_status(source, 0) != SZ_OK)
+                goto error_output;
             if (type == ARCHIVE_7Z_METHOD_LZMA) {
-                ((fn_header_a)((void *)LzmaDec_Allocate))(&p->decoder.decoder, source->Props.data,
-                                            (uint32_t)source->Props.size, &p->alloc);
+                result = LzmaDec_Allocate(&p->decoder.decoder, source->Props.data, source->Props.size, &p->alloc);
+                if (result != SZ_OK)
+                    goto end_compressed;
                 ((fn_start_a)((void *)LzmaDec_Init))(&p->decoder.decoder);
             } else if (type == ARCHIVE_7Z_METHOD_LZMA2) {
-                ((fn_header_b)((void *)Lzma2Dec_Allocate))(&p->decoder, source->Props.data[0], &p->alloc);
+                result = Lzma2Dec_Allocate(&p->decoder, source->Props.data[0], &p->alloc);
+                if (result != SZ_OK)
+                    goto end_compressed;
                 ((fn_start_b)((void *)Lzma2Dec_Init))(&p->decoder);
             } else {
                 goto error_output;
