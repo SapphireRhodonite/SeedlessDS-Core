@@ -136,6 +136,28 @@ static uint32_t gpu3d_raster_unfilled_left(uint8_t *scratch, size_t row_array,
 
 #define SCRATCH_SZ 0x7450u
 
+static void orient_marked_edges(const gpu3d_bank_vertex_t **nodes, uint32_t count)
+{
+    int64_t area = 0;
+    int has_x_major = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const gpu3d_bank_vertex_t *a = nodes[i], *b = nodes[i + 1];
+        int dx = (int)b->x - a->x;
+        int dy = (int)b->y - a->y;
+        area += (int64_t)a->x * b->y - (int64_t)a->y * b->x;
+        if (dy != 0 && (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy))
+            has_x_major = 1;
+    }
+    if (!has_x_major || area <= 0)
+        return;
+
+    for (uint32_t i = 1, j = count - 1; i < j; ++i, --j) {
+        const gpu3d_bank_vertex_t *tmp = nodes[i];
+        nodes[i] = nodes[j];
+        nodes[j] = tmp;
+    }
+}
+
 void gpu3d_raster_span_edge_ramp_dispatch(uint8_t *param_1, const gpu3d_polygon_t *param_2,
                          const gpu3d_bank_vertex_t *param_3,
                          uint32_t param_4, uint32_t param_5)
@@ -243,8 +265,10 @@ void gpu3d_raster_span_edge_ramp_dispatch(uint8_t *param_1, const gpu3d_polygon_
             uint32_t uVar17b = uVar17 + boolp5;
             uint32_t iVar23 = uVar26 + bVar8 + boolp5;
             uint32_t marked_flag = uVar21;
-            if (((param_2->polygon_attr >> 16) & 0x1fu) == 0x1fu)
+            if (((param_2->polygon_attr >> 16) & 0x1fu) == 0x1fu) {
                 marked_flag |= GPU3D_RAMP_MARKED_OPAQUE;
+                orient_marked_edges(local_b8, uVar19);
+            }
             gpu3d_raster_line_window_select_and_ramp(param_1, scratch + 0x000u,
                                 scratch + 0x6e0u,
                                 local_b8, iVarY15, uVar17b, 1, marked_flag);
@@ -821,8 +845,10 @@ void gpu3d_raster_span_edge_ramp_dispatch_hires(uint8_t *param_1, const gpu3d_po
         uint32_t until2 = until + extra;
         uint32_t total = width + smaller + extra;
         uint32_t marked_flag = flag;
-        if (((param_2->polygon_attr >> 16) & 0x1fu) == 0x1fu)
+        if (((param_2->polygon_attr >> 16) & 0x1fu) == 0x1fu) {
             marked_flag |= GPU3D_RAMP_MARKED_OPAQUE;
+            orient_marked_edges(nodes, count_nodes);
+        }
         gpu3d_raster_line_window_select_and_ramp(param_1, scratch,
                             scratch + 10u * RECON_3D_ROW_ARRAY, nodes,
                             len, until2, 1, marked_flag);
