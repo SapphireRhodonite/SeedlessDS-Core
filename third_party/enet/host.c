@@ -7,28 +7,71 @@
 #include <string.h>
 #include "enet/enet.h"
 #ifdef __ANDROID__
+#include <net/if.h>
 #include <netinet/in.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #endif
 
 static int
-enet_bind_host_interface (ENetSocket socket, const ENetAddress * address, unsigned index, int allowAddressBoundListener,
+enet_bind_host_interface (ENetHost * host, const ENetAddress * address, unsigned index, int groupBindMode,
                           ENetSocketFailure * failure)
 {
+    const ENetSocket socket = host -> socket;
 #ifdef __ANDROID__
-    const int result = enet_socket_bind_interface_report (socket, index, failure);
-    if (result == ENET_INTERFACE_BIND_PERMISSION_DENIED && allowAddressBoundListener &&
+    ENetSocketFailure direct = {0};
+    const int result = enet_socket_bind_interface_report (socket, index,
+                              groupBindMode == ENET_GROUP_BIND_GUEST ? &direct : failure);
+    if (result == ENET_INTERFACE_BIND_PERMISSION_DENIED &&
+        (groupBindMode == ENET_GROUP_BIND_HOST || groupBindMode == ENET_GROUP_BIND_GUEST) &&
         address != NULL && address -> host != ENET_HOST_ANY)
     {
+       if (groupBindMode == ENET_GROUP_BIND_GUEST)
+       {
+          struct ifreq iface = {0};
+          if (!if_indextoname (index, iface.ifr_name) || ioctl (socket, SIOCGIFFLAGS, &iface) < 0)
+          {
+             enet_socket_failure_record (failure, "udp_query_group", errno);
+             return -1;
+          }
+          if (!(iface.ifr_flags & IFF_UP))
+          {
+             enet_socket_failure_record (failure, "udp_query_group", ENETDOWN);
+             return -1;
+          }
+          if (ioctl (socket, SIOCGIFADDR, &iface) < 0)
+          {
+             enet_socket_failure_record (failure, "udp_query_group_address", errno);
+             return -1;
+          }
+          if (iface.ifr_addr.sa_family != AF_INET ||
+              ((const struct sockaddr_in *) &iface.ifr_addr) -> sin_addr.s_addr != address -> host)
+          {
+             enet_socket_failure_record (failure, "udp_verify_group_address", EADDRNOTAVAIL);
+             return -1;
+          }
+       }
        const enet_uint32 outputInterface = htonl (index);
        const int bound = setsockopt (socket, IPPROTO_IP, IP_UNICAST_IF, &outputInterface, sizeof (outputInterface));
        if (bound < 0)
          enet_socket_failure_record (failure, "udp_set_output_interface", errno);
+       if (bound == 0 && groupBindMode == ENET_GROUP_BIND_GUEST)
+       {
+          const int enabled = 1;
+          if (setsockopt (socket, IPPROTO_IP, IP_PKTINFO, &enabled, sizeof (enabled)) < 0)
+          {
+             enet_socket_failure_record (failure, "udp_receive_interface", errno);
+             return -1;
+          }
+          host -> receiveInterface = index;
+       }
        return bound;
     }
+    if (direct.operation)
+      enet_socket_failure_record (failure, direct.operation, direct.code);
 #else
     (void) address;
-    (void) allowAddressBoundListener;
+    (void) groupBindMode;
     const int result = enet_socket_bind_interface (socket, index);
     if (result < 0)
       enet_socket_failure_record (failure, "udp_bind_interface", result);
@@ -63,16 +106,16 @@ enet_host_create (const ENetAddress * address, size_t peerCount, size_t channelL
 
 ENetHost *
 enet_host_create_on_interface (const ENetAddress * address, size_t peerCount, size_t channelLimit,
-                               enet_uint32 incomingBandwidth, enet_uint32 outgoingBandwidth, unsigned interfaceIndex, int allowAddressBoundListener)
+                               enet_uint32 incomingBandwidth, enet_uint32 outgoingBandwidth, unsigned interfaceIndex, int groupBindMode)
 {
     return enet_host_create_on_interface_report (address, peerCount, channelLimit, incomingBandwidth,
-                                                  outgoingBandwidth, interfaceIndex, allowAddressBoundListener, NULL);
+                                                  outgoingBandwidth, interfaceIndex, groupBindMode, NULL);
 }
 
 ENetHost *
 enet_host_create_on_interface_report (const ENetAddress * address, size_t peerCount, size_t channelLimit,
                                       enet_uint32 incomingBandwidth, enet_uint32 outgoingBandwidth, unsigned interfaceIndex,
-                                      int allowAddressBoundListener, ENetSocketFailure * failure)
+                                      int groupBindMode, ENetSocketFailure * failure)
 {
     ENetHost * host;
     ENetPeer * currentPeer;
@@ -104,7 +147,7 @@ enet_host_create_on_interface_report (const ENetAddress * address, size_t peerCo
     host -> socket = enet_socket_create (ENET_SOCKET_TYPE_DATAGRAM);
     if (host -> socket == ENET_SOCKET_NULL)
       enet_socket_failure_record (failure, "udp_socket", errno);
-    else if (interfaceIndex && enet_bind_host_interface (host -> socket, address, interfaceIndex, allowAddressBoundListener, failure) < 0)
+    else if (interfaceIndex && enet_bind_host_interface (host, address, interfaceIndex, groupBindMode, failure) < 0)
     {
        enet_socket_destroy (host -> socket);
        host -> socket = ENET_SOCKET_NULL;
@@ -115,6 +158,21 @@ enet_host_create_on_interface_report (const ENetAddress * address, size_t peerCo
        enet_socket_destroy (host -> socket);
        host -> socket = ENET_SOCKET_NULL;
     }
+#ifdef __ANDROID__
+    else if (host -> receiveInterface)
+    {
+       ENetAddress actual;
+       const int rc = enet_socket_get_address (host -> socket, &actual);
+       if (rc < 0 || actual.host != address -> host || actual.port == 0)
+       {
+          enet_socket_failure_record (failure, "udp_verify_local", rc < 0 ? errno : EADDRNOTAVAIL);
+          enet_socket_destroy (host -> socket);
+          host -> socket = ENET_SOCKET_NULL;
+       }
+       else
+         host -> address = actual;
+    }
+#endif
     if (host -> socket == ENET_SOCKET_NULL)
     {
        enet_free (host -> peers);
@@ -128,6 +186,9 @@ enet_host_create_on_interface_report (const ENetAddress * address, size_t peerCo
     enet_socket_set_option (host -> socket, ENET_SOCKOPT_RCVBUF, ENET_HOST_RECEIVE_BUFFER_SIZE);
     enet_socket_set_option (host -> socket, ENET_SOCKOPT_SNDBUF, ENET_HOST_SEND_BUFFER_SIZE);
 
+#ifdef __ANDROID__
+    if (!host -> receiveInterface)
+#endif
     if (address != NULL && enet_socket_get_address (host -> socket, & host -> address) < 0)   
       host -> address = * address;
 

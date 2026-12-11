@@ -400,6 +400,9 @@ typedef struct _ENetHost
    size_t               duplicatePeers;              /**< optional number of allowed peers from duplicate IPs, defaults to ENET_PROTOCOL_MAXIMUM_PEER_ID */
    size_t               maximumPacketSize;           /**< the maximum allowable packet size that may be sent or received on a peer */
    size_t               maximumWaitingData;          /**< the maximum aggregate amount of buffer space a peer may use waiting for packets to be delivered */
+#ifdef __ANDROID__
+   unsigned             receiveInterface;
+#endif
 } ENetHost;
 
 /**
@@ -497,6 +500,7 @@ ENET_API void enet_time_set (enet_uint32);
     @{
 */
 ENET_API ENetSocket enet_socket_create (ENetSocketType);
+enum { ENET_GROUP_BIND_HOST = 1, ENET_GROUP_BIND_GUEST = 2 };
 #define ENET_INTERFACE_BIND_PERMISSION_DENIED (-2)
 typedef struct _ENetSocketFailure
 {
@@ -533,6 +537,9 @@ ENET_API ENetSocket enet_socket_accept (ENetSocket, ENetAddress *);
 ENET_API int        enet_socket_connect (ENetSocket, const ENetAddress *);
 ENET_API int        enet_socket_send (ENetSocket, const ENetAddress *, const ENetBuffer *, size_t);
 ENET_API int        enet_socket_receive (ENetSocket, ENetAddress *, ENetBuffer *, size_t);
+#ifdef __ANDROID__
+int enet_socket_receive_group (ENetHost *, ENetAddress *, ENetBuffer *, size_t);
+#endif
 ENET_API int        enet_socket_wait (ENetSocket, enet_uint32 *, enet_uint32);
 ENET_API int        enet_socket_set_option (ENetSocket, ENetSocketOption, int);
 ENET_API int        enet_socket_get_option (ENetSocket, ENetSocketOption, int *);

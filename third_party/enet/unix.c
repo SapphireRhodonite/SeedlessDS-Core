@@ -526,8 +526,8 @@ enet_socket_send (ENetSocket socket,
     return sentLength;
 }
 
-int
-enet_socket_receive (ENetSocket socket,
+static int
+socket_receive (const ENetHost * group, ENetSocket socket,
                      ENetAddress * address,
                      ENetBuffer * buffers,
                      size_t bufferCount)
@@ -547,6 +547,16 @@ enet_socket_receive (ENetSocket socket,
     msgHdr.msg_iov = (struct iovec *) buffers;
     msgHdr.msg_iovlen = bufferCount;
 
+#ifdef __ANDROID__
+    union { struct cmsghdr align; unsigned char bytes [CMSG_SPACE (sizeof (struct in_pktinfo))]; } control;
+    if (group)
+    {
+       msgHdr.msg_control = control.bytes;
+       msgHdr.msg_controllen = sizeof (control.bytes);
+    }
+#else
+    (void) group;
+#endif
     recvLength = recvmsg (socket, & msgHdr, MSG_NOSIGNAL);
 
     if (recvLength == -1)
@@ -562,14 +572,40 @@ enet_socket_receive (ENetSocket socket,
       return -2;
 #endif
 
+#ifdef __ANDROID__
+    if (group)
+    {
+       const struct cmsghdr * cmsg = CMSG_FIRSTHDR (&msgHdr);
+       if ((msgHdr.msg_flags & MSG_CTRUNC) || !cmsg || cmsg -> cmsg_level != IPPROTO_IP ||
+           cmsg -> cmsg_type != IP_PKTINFO || cmsg -> cmsg_len != CMSG_LEN (sizeof (struct in_pktinfo)))
+         return -2;
+       struct in_pktinfo info;
+       memcpy (&info, CMSG_DATA (cmsg), sizeof (info));
+       if ((unsigned) info.ipi_ifindex != group -> receiveInterface || info.ipi_addr.s_addr != group -> address.host)
+         return -2;
+    }
+#endif
     if (address != NULL)
     {
         address -> host = (enet_uint32) sin.sin_addr.s_addr;
         address -> port = ENET_NET_TO_HOST_16 (sin.sin_port);
     }
-
     return recvLength;
 }
+
+int
+enet_socket_receive (ENetSocket socket, ENetAddress * address, ENetBuffer * buffers, size_t count)
+{
+    return socket_receive (NULL, socket, address, buffers, count);
+}
+
+#ifdef __ANDROID__
+int
+enet_socket_receive_group (ENetHost * group, ENetAddress * address, ENetBuffer * buffers, size_t count)
+{
+    return socket_receive (group, group -> socket, address, buffers, count);
+}
+#endif
 
 int
 enet_socketset_select (ENetSocket maxSocket, ENetSocketSet * readSet, ENetSocketSet * writeSet, enet_uint32 timeout)

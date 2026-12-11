@@ -1242,6 +1242,11 @@ enet_protocol_receive_incoming_commands (ENetHost * host, ENetEvent * event)
        buffer.data = host -> packetData [0];
        buffer.dataLength = sizeof (host -> packetData [0]);
 
+#ifdef __ANDROID__
+       if (host -> receiveInterface)
+         receivedLength = enet_socket_receive_group (host, &host -> receivedAddress, &buffer, 1);
+       else
+#endif
        receivedLength = enet_socket_receive (host -> socket,
                                              & host -> receivedAddress,
                                              & buffer,
